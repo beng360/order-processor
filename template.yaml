@@ -1,0 +1,62 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Order processing service
+
+Globals:
+  Function:
+    Timeout: 30
+    Runtime: python3.11
+    MemorySize: 256
+    Environment:
+      Variables:
+        DB_HOST: !GetAtt OrdersDB.Endpoint.Address
+        DB_PORT: "5432"
+        DB_NAME: orders
+        DB_USER: order_service
+
+Resources:
+  ProcessOrderFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: order-processor-prod
+      Handler: handler.process_order
+      Events:
+        SQSTrigger:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt OrderQueue.Arn
+            BatchSize: 10
+
+  CheckOrderFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: order-status-prod
+      Handler: handler.check_order_status
+      Events:
+        ApiGet:
+          Type: Api
+          Properties:
+            Path: /orders/{order_id}
+            Method: get
+
+  OrderQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: order-processing-prod
+      VisibilityTimeout: 60
+
+  OrdersDB:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      DBInstanceIdentifier: orders-db-prod
+      DBInstanceClass: db.t3.micro
+      Engine: postgres
+      EngineVersion: "15.4"
+      MasterUsername: order_service
+      AllocatedStorage: 20
+
+Outputs:
+  ProcessOrderFunctionArn:
+    Value: !GetAtt ProcessOrderFunction.Arn
+  OrderQueueUrl:
+    Value: !Ref OrderQueue
